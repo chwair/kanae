@@ -87,6 +87,16 @@ pub fn album_context_for(path: &Path) -> (Vec<LocalTrack>, i32) {
     }
 }
 
+/// add one value of a tag that may be repeated (several ARTIST comments, a
+/// multi-value id3 frame), so the field reads like a single combined tag. a
+/// value that is already listed is skipped.
+fn push_tag_value(field: &mut String, value: &str) {
+    let value = value.trim();
+    if value.is_empty() || field.split(", ").any(|v| v == value) { return; }
+    if !field.is_empty() { field.push_str(", "); }
+    field.push_str(value);
+}
+
 /// track metadata without any cover-art work. symphonia handles the common
 /// formats on its own, so lofty is only opened when symphonia came back without
 /// a duration or a title, keeping the usual case to a single parse per file.
@@ -129,9 +139,9 @@ pub fn read_file_metadata_light(path: &Path) -> LocalTrack {
                 for tag in &rev.media.tags {
                     match &tag.std {
                         Some(StandardTag::TrackTitle(v))  => track.title        = v.to_string(),
-                        Some(StandardTag::Artist(v))      => track.artist       = v.to_string(),
+                        Some(StandardTag::Artist(v))      => push_tag_value(&mut track.artist, v),
                         Some(StandardTag::Album(v))       => track.album        = v.to_string(),
-                        Some(StandardTag::AlbumArtist(v)) => track.album_artist = v.to_string(),
+                        Some(StandardTag::AlbumArtist(v)) => push_tag_value(&mut track.album_artist, v),
                         // take just the year portion (first 4 chars).
                         Some(StandardTag::ReleaseDate(v)) => track.year = v.chars().take(4).collect(),
                         Some(StandardTag::RecordingDate(v)) if track.year.is_empty() => {
@@ -159,14 +169,12 @@ pub fn read_file_metadata_light(path: &Path) -> LocalTrack {
             if track.title == stem {
                 if let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) {
                     if let Some(t) = tag.title()  { track.title   = t.into_owned(); }
-                    if let Some(a) = tag.artist() { track.artist  = a.into_owned(); }
+                    use lofty::tag::ItemKey;
+                    for a in tag.get_strings(&ItemKey::TrackArtist) { push_tag_value(&mut track.artist, a); }
                     if let Some(al) = tag.album() { track.album   = al.into_owned(); }
                     if let Some(y)  = tag.year()  { track.year    = y.to_string(); }
-                    use lofty::tag::ItemKey;
                     if track.album_artist.is_empty() {
-                        if let Some(aa) = tag.get_string(&ItemKey::AlbumArtist) {
-                            track.album_artist = aa.to_string();
-                        }
+                        for aa in tag.get_strings(&ItemKey::AlbumArtist) { push_tag_value(&mut track.album_artist, aa); }
                     }
                 }
             }
