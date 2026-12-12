@@ -167,6 +167,10 @@ mod player_bridge {
         fn open_dropped_paths(self: Pin<&mut Self>, urls: QStringList);
 
         #[qinvokable]
+        #[cxx_name = "openPending"]
+        fn open_pending(self: Pin<&mut Self>) -> bool;
+
+        #[qinvokable]
         #[cxx_name = "enqueuePaths"]
         fn enqueue_paths(self: Pin<&mut Self>, paths: QStringList);
 
@@ -747,6 +751,25 @@ impl player_bridge::PlayerController {
         };
         self.as_mut().set_queue_json(QString::from(json.as_str()));
         self.as_mut().set_queue_len(len);
+    }
+
+    /// open files passed on the command line or forwarded by a second instance.
+    /// returns true when they replaced the track list and should start playing;
+    /// the rest of an explorer multi-selection is queued behind the first file.
+    pub fn open_pending(self: Pin<&mut Self>) -> bool {
+        let Some((paths, continues)) = crate::open_request::take() else {
+            return false;
+        };
+        let mut list = QStringList::default();
+        for p in &paths {
+            list.append(QString::from(p.as_str()));
+        }
+        if continues && *self.as_ref().total_tracks() > 0 {
+            self.enqueue_paths(list);
+            return false;
+        }
+        self.open_dropped_paths(list);
+        true
     }
 
     /// append every audio file under `paths` - a song, an album folder, or a
@@ -2155,7 +2178,7 @@ impl player_bridge::PlayerController {
 
     pub fn open_files_dialog(self: Pin<&mut Self>) {
         let paths = rfd::FileDialog::new()
-            .add_filter("Audio", &["mp3", "mp2", "mp1", "flac", "ogg", "opus", "m4a", "mp4", "aac", "alac", "wav", "aiff", "aif", "caf", "mka", "wma", "ape"])
+            .add_filter("Audio", crate::file_player::AUDIO_EXTENSIONS)
             .set_title("Open Audio Files")
             .pick_files();
         if let Some(paths) = paths {

@@ -28,6 +28,8 @@ mod player;
 mod library_controller;
 #[cfg(feature = "gui")]
 mod cover_blur;
+#[cfg(feature = "gui")]
+mod open_request;
 #[cfg(all(feature = "gui", windows))]
 mod win_frame;
 
@@ -187,6 +189,14 @@ fn main() {
     // gui (gui-only build, or hybrid falling through to qt)
     #[cfg(feature = "gui")]
     {
+        // files opened from explorer go to the window that is already open
+        let files = open_request::from_args();
+        #[cfg(windows)]
+        if win_frame::hand_off_to_running(&files) {
+            return;
+        }
+        open_request::push(files, false);
+
         let mut app = QGuiApplication::new();
         let mut engine = QQmlApplicationEngine::new();
 

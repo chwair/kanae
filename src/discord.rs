@@ -4,7 +4,7 @@ use discordipc::{
     Client, InnerClient,
 };
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -34,7 +34,39 @@ pub struct TrackInfo {
     pub is_playing:    bool,
 }
 
+/// rich presence, driven from its own thread: connecting to discord waits for
+/// its handshake, which can take seconds and froze the window when it ran on
+/// the ui thread.
 pub struct DiscordPresence {
+    tx: mpsc::Sender<Option<TrackInfo>>,
+}
+
+impl DiscordPresence {
+    pub fn new() -> Option<Self> {
+        let (tx, rx) = mpsc::channel::<Option<TrackInfo>>();
+        thread::Builder::new()
+            .name("discord".into())
+            .spawn(move || {
+                let Some(mut presence) = Presence::new() else { return };
+                while let Ok(mut info) = rx.recv() {
+                    // after a slow connect only the newest state matters
+                    while let Ok(newer) = rx.try_recv() {
+                        info = newer;
+                    }
+                    presence.update(info);
+                }
+            })
+            .ok()?;
+        Some(Self { tx })
+    }
+
+    /// call every tick with current player state.
+    pub fn update(&mut self, info: Option<TrackInfo>) {
+        let _ = self.tx.send(info);
+    }
+}
+
+struct Presence {
     client:              Client<Arc<InnerClient>>,
     connected:           bool,
     last_reconnect:      Instant,
@@ -59,8 +91,8 @@ pub struct DiscordPresence {
     last_pushed_position: f64,
 }
 
-impl DiscordPresence {
-    pub fn new() -> Option<Self> {
+impl Presence {
+    fn new() -> Option<Self> {
         Some(Self {
             client:              Client::new(CLIENT_ID),
             connected:           false,
@@ -139,8 +171,7 @@ impl DiscordPresence {
         true
     }
 
-    /// call every tick with current player state.
-    pub fn update(&mut self, info: Option<TrackInfo>) {
+    fn update(&mut self, info: Option<TrackInfo>) {
         let cover_arrived = self.poll_cover();
 
         if !self.ensure_connected() { return; }

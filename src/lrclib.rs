@@ -267,6 +267,9 @@ fn best_lyrics(
     if lyrics.is_empty() { None } else { Some((plain.to_string(), lyrics)) }
 }
 
+// how many ranked records to try fetching before giving up
+const MAX_FETCH_ATTEMPTS: usize = 3;
+
 /// search for lyrics, preferring word-synced over line-synced ones; plain or
 /// instrumental records are only used when no query finds synced lyrics. returns `(lrclib_id, raw, parsed)`.
 pub fn fetch_lyrics(
@@ -299,40 +302,57 @@ pub fn fetch_lyrics(
         }
     }
 
-    // line-synced lyrics are kept while later queries look for word-synced ones
-    let mut line_synced: Option<(u64, String, Lyrics)> = None;
-    let mut fallback: Option<(f64, (u64, String, Lyrics))> = None;
+    // results are pooled across queries, since a strict query can find only a
+    // line synced upload while a looser one also finds word synced ones
+    let mut pool: Vec<SearchResult> = Vec::new();
     for query in &queries {
-        let results = search(query);
-        let Some((best, score)) = pick_best(&results, track_name, artist_name, duration_secs) else {
-            continue;
-        };
-        if line_synced.is_some() && !best.word_synced() {
-            continue;
+        for r in search(query) {
+            if !pool.iter().any(|p| p.id == r.id) {
+                pool.push(r);
+            }
         }
+        if pick_best(&pool, track_name, artist_name, duration_secs).is_some_and(|(b, _)| b.word_synced()) {
+            break;
+        }
+    }
 
+    // fetch in rank order, skipping records whose lyrics fail to load
+    let mut line_synced: Option<(u64, String, Lyrics)> = None;
+    let mut fallback: Option<(u64, String, Lyrics)> = None;
+    for _ in 0..MAX_FETCH_ATTEMPTS {
+        let Some((best, score)) = pick_best(&pool, track_name, artist_name, duration_secs) else {
+            break;
+        };
         eprintln!(
-            "[lrclib] best match: \"{}\" by \"{}\" (duration: {:?}s, score: {:.2})",
+            "[lrclib] best match: \"{}\" by \"{}\" (duration: {:?}s, score: {:.2}, word sync: {})",
             best.track_name.as_deref().unwrap_or("?"),
             best.artist_name.as_deref().unwrap_or("?"),
             best.duration,
             score,
+            best.word_synced(),
         );
-
-        let Some((raw, lyrics)) = fetch_by_id(best.id) else {
+        let id = best.id;
+        pool.retain(|r| r.id != id);
+        let Some((raw, lyrics)) = fetch_by_id(id) else {
             continue;
         };
         if lyrics.word_synced() {
-            return Some((best.id, raw, lyrics));
+            return Some((id, raw, lyrics));
         }
         if lyrics.synced {
+            // a record flagged word synced can still load as line synced, so keep
+            // looking while the pool has another word synced candidate
+            let word_left = pick_best(&pool, track_name, artist_name, duration_secs).is_some_and(|(b, _)| b.word_synced());
+            if !word_left {
+                return Some((id, raw, lyrics));
+            }
             if line_synced.is_none() {
-                line_synced = Some((best.id, raw, lyrics));
+                line_synced = Some((id, raw, lyrics));
             }
             continue;
         }
-        if fallback.as_ref().is_none_or(|(s, _)| score > *s) {
-            fallback = Some((score, (best.id, raw, lyrics)));
+        if fallback.is_none() {
+            fallback = Some((id, raw, lyrics));
         }
     }
 
@@ -342,7 +362,7 @@ pub fn fetch_lyrics(
     if fallback.is_none() {
         eprintln!("[lrclib] no acceptable lyrics for \"{}\" / \"{}\"", track_name, artist_name);
     }
-    fallback.map(|(_, found)| found)
+    fallback
 }
 
 fn search(query: &str) -> Vec<SearchResult> {

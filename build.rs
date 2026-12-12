@@ -1,9 +1,12 @@
 fn main() {
     // explorer, the taskbar and the installer's shortcuts all read the exe's icon resource
     println!("cargo:rerun-if-changed=assets/kanae.ico");
+    println!("cargo:rerun-if-changed=assets/kanae.manifest");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let mut res = winresource::WindowsResource::new();
-        res.set_icon("assets/kanae.ico");
+        // qt gives its windows the icon named IDI_ICON1, which is what the taskbar shows
+        res.set_icon_with_id("assets/kanae.ico", "IDI_ICON1");
+        res.set_manifest_file("assets/kanae.manifest");
         res.compile().expect("failed to embed the windows icon resource");
     }
 

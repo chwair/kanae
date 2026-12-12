@@ -31,16 +31,20 @@
   !insertmacro ${MAC} ".mp1"
   !insertmacro ${MAC} ".flac"
   !insertmacro ${MAC} ".ogg"
-  !insertmacro ${MAC} ".opus"
   !insertmacro ${MAC} ".m4a"
   !insertmacro ${MAC} ".mp4"
   !insertmacro ${MAC} ".aac"
-  !insertmacro ${MAC} ".alac"
   !insertmacro ${MAC} ".wav"
   !insertmacro ${MAC} ".aiff"
   !insertmacro ${MAC} ".aif"
   !insertmacro ${MAC} ".caf"
   !insertmacro ${MAC} ".mka"
+!macroend
+
+; registered by older installers although kanae can't play them
+!macro ForEachDroppedExt MAC
+  !insertmacro ${MAC} ".opus"
+  !insertmacro ${MAC} ".alac"
   !insertmacro ${MAC} ".wma"
   !insertmacro ${MAC} ".ape"
 !macroend
@@ -68,17 +72,23 @@
 
 Name    "${APPNAME}"
 OutFile "${ROOT}\kanae-${VARIANT}-windows-x64-${VERSION}.exe"
-Icon          "${ROOT}\assets\kanae.ico"
-UninstallIcon "${ROOT}\assets\kanae.ico"
 Unicode True
+ManifestDPIAware true
+; the app's own typeface
+SetFont "Segoe UI" 9
 
 InstallDir      "$PROGRAMFILES64\${APPNAME}"
 InstallDirRegKey HKLM "${REGKEY}" "InstallDir"
-RequestExecutionLevel admin
+; /DPREVIEW builds a copy that opens without elevation, only for looking at the pages
+!ifdef PREVIEW
+  RequestExecutionLevel user
+!else
+  RequestExecutionLevel admin
+!endif
 SetCompressor   /SOLID lzma
-BrandingText    "${APPNAME} ${VERSION}"
-ShowInstDetails   show
-ShowUninstDetails show
+BrandingText    " "
+ShowInstDetails   nevershow
+ShowUninstDetails nevershow
 
 VIProductVersion "${VERSION_NUM}"
 VIAddVersionKey  "ProductName"     "${APPNAME}"
@@ -91,37 +101,53 @@ VIAddVersionKey  "LegalCopyright"  ""
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
 !include "WinMessages.nsh"
+!include "LogicLib.nsh"
+
+; mui sets the installer's icon itself, so a plain Icon line would be overridden
+!define MUI_ICON   "${ROOT}\assets\kanae.ico"
+!define MUI_UNICON "${ROOT}\assets\kanae.ico"
+
+; artwork made from the logo by scripts/installer-art.py
+!define MUI_WELCOMEFINISHPAGE_BITMAP   "${ROOT}\assets\installer\welcome-100.bmp"
+!define MUI_UNWELCOMEFINISHPAGE_BITMAP "${ROOT}\assets\installer\welcome-100.bmp"
+!define MUI_HEADERIMAGE
+!define MUI_HEADERIMAGE_RIGHT
+!define MUI_HEADERIMAGE_BITMAP   "${ROOT}\assets\installer\header-100.bmp"
+!define MUI_HEADERIMAGE_UNBITMAP "${ROOT}\assets\installer\header-100.bmp"
 
 ; mui paints the header and the welcome/finish pages with these
 !define MUI_BGCOLOR                   "${CLR_BG}"
 !define MUI_TEXTCOLOR                 "${CLR_TEXT}"
 !define MUI_INSTFILESPAGE_COLORS      "${CLR_TEXT2} ${CLR_BG}"
-!define MUI_INSTFILESPAGE_PROGRESSBAR "colored"
+!define MUI_FINISHPAGE_LINK_COLOR     "${CLR_ACCENT}"
 
 !define MUI_ABORTWARNING
 !define MUI_ABORTWARNING_TEXT       "Quit the ${APPNAME} installer?"
 
-!define MUI_WELCOMEPAGE_TITLE       "${APPNAME}"
-!define MUI_WELCOMEPAGE_TEXT        "A music player.$\r$\n$\r$\nThis will install ${APPNAME} ${VERSION} (${VARIANT}) on your computer. Any previous install in the same folder is replaced; your library, settings and caches are kept.$\r$\n$\r$\nClose ${APPNAME} before continuing."
+!define MUI_WELCOMEPAGE_TITLE       "Welcome to ${APPNAME}"
+!define MUI_WELCOMEPAGE_TEXT        "This installs ${APPNAME} ${VERSION} on your computer.$\r$\n$\r$\nAn earlier install in the same folder is replaced. Your library, settings and caches are kept.$\r$\n$\r$\nClose ${APPNAME} before you continue."
 
-!define MUI_DIRECTORYPAGE_TEXT_TOP  "${APPNAME} will be installed in the folder below. Choose another with Browse, then click Install."
+!define MUI_DIRECTORYPAGE_TEXT_TOP  "${APPNAME} will be installed in the folder below. To pick another one, click Browse."
 !define MUI_DIRECTORYPAGE_TEXT_DESTINATION "Install folder"
 
 !define MUI_FINISHPAGE_TITLE        "${APPNAME} is ready"
-!define MUI_FINISHPAGE_TEXT         "${APPNAME} has been installed on your computer."
+!define MUI_FINISHPAGE_TEXT         "${APPNAME} is installed. You can open audio files with it from File Explorer, or start it from the Start menu."
 !define MUI_FINISHPAGE_RUN          "$INSTDIR\${APPEXE}"
 !define MUI_FINISHPAGE_RUN_TEXT     "Launch ${APPNAME}"
 !define MUI_FINISHPAGE_LINK         "github.com/chwair/kanae"
 !define MUI_FINISHPAGE_LINK_LOCATION "https://github.com/chwair/kanae"
 !define MUI_FINISHPAGE_NOREBOOTSUPPORT
 
-; the directory and instfiles pages are plain win32 dialogs, so mui's colors
-; don't reach them; recolor their controls as each one is shown
-!define MUI_PAGE_CUSTOMFUNCTION_SHOW DirectoryPageShow
+; mui's colors only reach its own pages, so each page recolors the native
+; controls on it as it is shown
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW WelcomePageShow
 !insertmacro MUI_PAGE_WELCOME
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW DirectoryPageShow
 !insertmacro MUI_PAGE_DIRECTORY
+Page custom OptionsPage
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW InstFilesPageShow
 !insertmacro MUI_PAGE_INSTFILES
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW FinishPageShow
 !insertmacro MUI_PAGE_FINISH
 
 !define MUI_UNCONFIRMPAGE_TEXT_TOP  "${APPNAME} will be removed from the folder below. Your library, settings and caches are left alone."
@@ -136,11 +162,29 @@ VIAddVersionKey  "LegalCopyright"  ""
 !insertmacro MUI_LANGUAGE "English"
 
 ; theme
-; $R0 holds the inner dialog. Statics are drawn transparent so they sit on the
-; dialog's own background; push buttons stay native, windows themes those.
+; windows draws themed controls in light colors whatever SetCtlColors says, so
+; buttons get the system's dark theme and the controls it has none for (check
+; box, group box, progress bar) lose their theme and are colored by hand.
+!macro _DarkTheme HWND THEME
+  System::Call 'uxtheme::SetWindowTheme(p ${HWND}, w "${THEME}", p 0)'
+!macroend
+
+!macro _Unthemed HWND
+  System::Call 'uxtheme::SetWindowTheme(p ${HWND}, w "", w "")'
+!macroend
+
+; $R0 holds the inner dialog. statics are drawn transparent so they sit on the
+; dialog's own background.
 !macro _DarkStatic ID
   GetDlgItem $R1 $R0 ${ID}
   SetCtlColors $R1 "${CLR_TEXT}" transparent
+!macroend
+
+!macro _DarkButton PARENT ID
+  GetDlgItem $R1 ${PARENT} ${ID}
+  !insertmacro _DarkTheme $R1 "DarkMode_Explorer"
+  ; the corners around the rounded button are painted with this, white by default
+  SetCtlColors $R1 "${CLR_TEXT}" "${CLR_BG}"
 !macroend
 
 !macro _DarkPage TYPE
@@ -148,27 +192,264 @@ Function ${TYPE}DirectoryPageShow
   FindWindow $R0 "#32770" "" $HWNDPARENT
   SetCtlColors $R0 "${CLR_TEXT}" "${CLR_BG}"
   !insertmacro _DarkStatic 1006  ; blurb
-  !insertmacro _DarkStatic 1020  ; "Install folder" group box
   !insertmacro _DarkStatic 1023  ; space required
   !insertmacro _DarkStatic 1024  ; space available
+  ; the group box's frame can't be recolored, and the blurb already says what the box is for
+  GetDlgItem $R1 $R0 1020
+  ShowWindow $R1 ${SW_HIDE}
   GetDlgItem $R1 $R0 1019        ; the path edit box
+  !insertmacro _DarkTheme $R1 "DarkMode_CFD"
   SetCtlColors $R1 "${CLR_TEXT}" "${CLR_SURFACE}"
+  !insertmacro _DarkButton $R0 1001  ; browse
 FunctionEnd
 
 Function ${TYPE}InstFilesPageShow
   FindWindow $R0 "#32770" "" $HWNDPARENT
   SetCtlColors $R0 "${CLR_TEXT}" "${CLR_BG}"
-  !insertmacro _DarkStatic 1004  ; current-file status line
+  ; the status line changes text constantly, and a transparent static never
+  ; erases the old text, so it gets a solid background
+  GetDlgItem $R1 $R0 1006
+  SetCtlColors $R1 "${CLR_TEXT}" "${CLR_BG}"
+  ; progress bar as a thin accent line on the raised surface color
+  GetDlgItem $R1 $R0 1004
+  !insertmacro _Unthemed $R1
+  SendMessage $R1 0x0409 0 0x${CLR_ACCENT}
+  SendMessage $R1 0x2001 0 0x${CLR_SURF2}
+  GetDlgItem $R1 $R0 1016        ; details list
+  !insertmacro _DarkTheme $R1 "DarkMode_Explorer"
+  !insertmacro _DarkButton $R0 1027  ; show details
 FunctionEnd
 !macroend
 
 !insertmacro _DarkPage ""
 !insertmacro _DarkPage "un."
 
-; the outer frame: dialog background plus the branding line along the bottom
+; artwork drawn for each display scale by scripts/installer-art.py. mui would
+; stretch a single bitmap with a blocky nearest-pixel blit, so the one made for
+; the scale in use is shown at its own size instead.
+Var ArtScale
+
+!macro _ArtCase SCALE
+  ${If} $ArtScale == ${SCALE}
+    File "/oname=$PLUGINSDIR\welcome.bmp" "${ROOT}\assets\installer\welcome-${SCALE}.bmp"
+    File "/oname=$PLUGINSDIR\header.bmp"  "${ROOT}\assets\installer\header-${SCALE}.bmp"
+  ${EndIf}
+!macroend
+
+!macro _ExtractArt
+  InitPluginsDir
+  ; the scale the header slot was laid out at (150 px wide at 100%), which also
+  ; covers the dialog font's effect on dialog units
+  GetDlgItem $R1 $HWNDPARENT 1046
+  System::Call '*(i, i, i, i) p .R2'
+  System::Call 'user32::GetClientRect(p R1, p R2)'
+  System::Call '*$R2(i, i, i .R1, i)'
+  System::Free $R2
+  IntOp $R1 $R1 * 100
+  IntOp $R1 $R1 / 150
+  ; nearest of the drawn scales
+  ${If} $R1 < 113
+    StrCpy $ArtScale 100
+  ${ElseIf} $R1 < 138
+    StrCpy $ArtScale 125
+  ${ElseIf} $R1 < 163
+    StrCpy $ArtScale 150
+  ${ElseIf} $R1 < 188
+    StrCpy $ArtScale 175
+  ${ElseIf} $R1 < 225
+    StrCpy $ArtScale 200
+  ${ElseIf} $R1 < 275
+    StrCpy $ArtScale 250
+  ${Else}
+    StrCpy $ArtScale 300
+  ${EndIf}
+  !insertmacro _ArtCase 100
+  !insertmacro _ArtCase 125
+  !insertmacro _ArtCase 150
+  !insertmacro _ArtCase 175
+  !insertmacro _ArtCase 200
+  !insertmacro _ArtCase 250
+  !insertmacro _ArtCase 300
+!macroend
+
+; STM_SETIMAGE with IMAGE_BITMAP; the static sizes itself to the bitmap
+!macro _SetArt CTRL FILE
+  System::Call 'user32::LoadImageW(p 0, w "${FILE}", i 0, i 0, i 0, i 0x10) p .R1'
+  SendMessage ${CTRL} 0x172 0 $R1
+!macroend
+
+; mui shows the welcome/finish separator (1045) again on every visit
+!macro _HideWelcomeLine
+  GetDlgItem $R1 $HWNDPARENT 1045
+  ShowWindow $R1 ${SW_HIDE}
+!macroend
+
+; welcome/finish titles in a modest semibold, like the app's headings
+!macro _TitleFont HWND
+  CreateFont $R1 "Segoe UI Semibold" 12 600
+  SendMessage ${HWND} ${WM_SETFONT} $R1 0
+!macroend
+
+Function WelcomePageShow
+  !insertmacro _HideWelcomeLine
+  !insertmacro _TitleFont $mui.WelcomePage.Title
+  !insertmacro _SetArt $mui.WelcomePage.Image "$PLUGINSDIR\welcome.bmp"
+FunctionEnd
+
+; windows paints a check box in the system accent color whatever the theme, so
+; the real one is hidden (mui still reads its state) and stands in as a glyph
+; box from segoe mdl2 assets plus a label, both in the app's text color
+Var RunBox
+Var RunLabel
+
+!define GLYPH_UNCHECKED "${U+E739}"
+!define GLYPH_CHECKED   "${U+E73A}"
+
+Function FinishPageShow
+  !insertmacro _HideWelcomeLine
+  !insertmacro _TitleFont $mui.FinishPage.Title
+  !insertmacro _SetArt $mui.FinishPage.Image "$PLUGINSDIR\welcome.bmp"
+  ${NSD_GetText} $mui.FinishPage.Run $R2
+  ; check box position in page coordinates: $R4,$R5 to $R6,$R7
+  System::Call '*(i, i, i, i) p .R3'
+  System::Call 'user32::GetWindowRect(p $mui.FinishPage.Run, p R3)'
+  System::Call 'user32::MapWindowPoints(p 0, p $mui.FinishPage, p R3, i 2)'
+  System::Call '*$R3(i .R4, i .R5, i .R6, i .R7)'
+  System::Free $R3
+  ShowWindow $mui.FinishPage.Run ${SW_HIDE}
+  IntOp $R8 $R7 - $R5
+  IntOp $R8 $R8 + 4
+  IntOp $R5 $R5 - 2
+
+  nsDialogs::CreateControl STATIC ${WS_CHILD}|${WS_VISIBLE}|${SS_NOTIFY}|${SS_CENTERIMAGE} 0 $R4 $R5 $R8 $R8 ""
+  Pop $RunBox
+  CreateFont $R1 "Segoe MDL2 Assets" 11 400
+  SendMessage $RunBox ${WM_SETFONT} $R1 1
+  SetCtlColors $RunBox "${CLR_TEXT}" transparent
+  ${NSD_OnClick} $RunBox FinishRunToggle
+
+  IntOp $R3 $R4 + $R8
+  IntOp $R3 $R3 + 4
+  IntOp $R9 $R6 - $R3
+  nsDialogs::CreateControl STATIC ${WS_CHILD}|${WS_VISIBLE}|${SS_NOTIFY}|${SS_CENTERIMAGE} 0 $R3 $R5 $R9 $R8 $R2
+  Pop $RunLabel
+  SendMessage $mui.FinishPage.Run ${WM_GETFONT} 0 0 $R1
+  SendMessage $RunLabel ${WM_SETFONT} $R1 1
+  SetCtlColors $RunLabel "${CLR_TEXT}" transparent
+  ${NSD_OnClick} $RunLabel FinishRunToggle
+
+  Call FinishRunShowState
+FunctionEnd
+
+Function FinishRunShowState
+  ${NSD_GetState} $mui.FinishPage.Run $R1
+  ${If} $R1 == ${BST_CHECKED}
+    ${NSD_SetText} $RunBox "${GLYPH_CHECKED}"
+  ${Else}
+    ${NSD_SetText} $RunBox "${GLYPH_UNCHECKED}"
+  ${EndIf}
+FunctionEnd
+
+Function FinishRunToggle
+  Pop $R1
+  ${NSD_GetState} $mui.FinishPage.Run $R1
+  ${If} $R1 == ${BST_CHECKED}
+    ${NSD_Uncheck} $mui.FinishPage.Run
+  ${Else}
+    ${NSD_Check} $mui.FinishPage.Run
+  ${EndIf}
+  Call FinishRunShowState
+FunctionEnd
+
+; desktop shortcut and explorer integration, drawn with the same glyph check
+; boxes as the finish page. both are on unless unticked (or for a silent install)
+Var OptDesktop
+Var OptAssoc
+Var OptDesktopBox
+Var OptAssocBox
+
+Function .onInit
+  StrCpy $OptDesktop 1
+  StrCpy $OptAssoc 1
+FunctionEnd
+
+!macro _OptionRow Y TEXT BOXVAR HANDLER
+  ${NSD_CreateLabel} 0 ${Y} 14u 12u ""
+  Pop ${BOXVAR}
+  ${NSD_AddStyle} ${BOXVAR} ${SS_CENTERIMAGE}
+  CreateFont $R1 "Segoe MDL2 Assets" 11 400
+  SendMessage ${BOXVAR} ${WM_SETFONT} $R1 1
+  SetCtlColors ${BOXVAR} "${CLR_TEXT}" transparent
+  ${NSD_OnClick} ${BOXVAR} ${HANDLER}
+  ${NSD_CreateLabel} 16u ${Y} 280u 12u "${TEXT}"
+  Pop $R2
+  ${NSD_AddStyle} $R2 ${SS_CENTERIMAGE}
+  SetCtlColors $R2 "${CLR_TEXT}" transparent
+  ${NSD_OnClick} $R2 ${HANDLER}
+!macroend
+
+Function OptionsPage
+  !insertmacro MUI_HEADER_TEXT "Choose Options" "Choose what else the installer sets up."
+  nsDialogs::Create 1018
+  Pop $R0
+  ${If} $R0 == error
+    Abort
+  ${EndIf}
+  SetCtlColors $R0 "${CLR_TEXT}" "${CLR_BG}"
+  !insertmacro _OptionRow 8u "Create a desktop shortcut" $OptDesktopBox DesktopToggle
+  !insertmacro _OptionRow 30u "Open audio files with Kanae from File Explorer" $OptAssocBox AssocToggle
+  ${NSD_CreateLabel} 16u 44u 280u 12u "Adds Kanae to Open with for the formats it plays."
+  Pop $R2
+  SetCtlColors $R2 "${CLR_TEXT2}" transparent
+  Call OptionsShowState
+  nsDialogs::Show
+FunctionEnd
+
+Function OptionsShowState
+  ${If} $OptDesktop == 1
+    ${NSD_SetText} $OptDesktopBox "${GLYPH_CHECKED}"
+  ${Else}
+    ${NSD_SetText} $OptDesktopBox "${GLYPH_UNCHECKED}"
+  ${EndIf}
+  ${If} $OptAssoc == 1
+    ${NSD_SetText} $OptAssocBox "${GLYPH_CHECKED}"
+  ${Else}
+    ${NSD_SetText} $OptAssocBox "${GLYPH_UNCHECKED}"
+  ${EndIf}
+FunctionEnd
+
+Function DesktopToggle
+  Pop $R1
+  IntOp $OptDesktop $OptDesktop ^ 1
+  Call OptionsShowState
+FunctionEnd
+
+Function AssocToggle
+  Pop $R1
+  IntOp $OptAssoc $OptAssoc ^ 1
+  Call OptionsShowState
+FunctionEnd
+
+; the outer frame: dark title bar and buttons, and the separator lines hidden,
+; since the app draws no etched borders anywhere
 !macro _DarkFrame
   SetCtlColors $HWNDPARENT "${CLR_TEXT}" "${CLR_BG}"
-  GetDlgItem $R0 $HWNDPARENT 1256
+  ; DWMWA_USE_IMMERSIVE_DARK_MODE, then the windows 11 caption, border and text colors (bgr)
+  System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 20, *i 1, i 4)'
+  System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 35, *i 0x${CLR_BG}, i 4)'
+  System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 34, *i 0x${CLR_BORDER}, i 4)'
+  System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 36, *i 0x${CLR_TEXT}, i 4)'
+  !insertmacro _DarkButton $HWNDPARENT 1  ; next / install
+  !insertmacro _DarkButton $HWNDPARENT 2  ; cancel
+  !insertmacro _DarkButton $HWNDPARENT 3  ; back
+  GetDlgItem $R0 $HWNDPARENT 1035  ; line above the buttons
+  ShowWindow $R0 ${SW_HIDE}
+  GetDlgItem $R0 $HWNDPARENT 1036  ; line under the header
+  ShowWindow $R0 ${SW_HIDE}
+  !insertmacro _ExtractArt
+  GetDlgItem $R0 $HWNDPARENT 1046  ; header image
+  !insertmacro _SetArt $R0 "$PLUGINSDIR\header.bmp"
+  GetDlgItem $R0 $HWNDPARENT 1256  ; branding text
   SetCtlColors $R0 "${CLR_TEXT2}" "${CLR_BG}"
 !macroend
 
@@ -274,6 +555,17 @@ FunctionEnd
 Section "Kanae" SecMain
   SectionIn RO  ; required section
 
+!ifdef PREVIEW
+  ; a preview build only walks through the pages, it installs nothing
+  StrCpy $0 0
+  preview_loop:
+    IntOp $0 $0 + 1
+    DetailPrint "Extracting file $0"
+    Sleep 150
+    IntCmp $0 30 0 preview_loop
+  Return
+!endif
+
   ; upgrade path: clear out any previous install first so stale qt dlls and
   ; qml plugins from an older version can't be loaded by the new binary.
   ; user data is untouched (kanae keeps caches/config under %APPDATA%).
@@ -324,7 +616,27 @@ Section "Kanae" SecMain
   WriteRegStr HKLM "${REGKEY}\Capabilities" "ApplicationIcon"        "$INSTDIR\${APPEXE},0"
   WriteRegStr HKLM "Software\RegisteredApplications" "${APPNAME}" "${REGKEY}\Capabilities"
 
-  !insertmacro ForEachAudioExt RegisterExt
+  ; start from a clean type list, so an upgrade drops types kanae no longer offers
+  DeleteRegKey HKLM "Software\Classes\Applications\${APPEXE}\SupportedTypes"
+  DeleteRegKey HKLM "${REGKEY}\Capabilities\FileAssociations"
+  !insertmacro ForEachDroppedExt UnregisterExt
+  ${If} $OptAssoc == 1
+    DeleteRegValue HKLM "Software\Classes\Applications\${APPEXE}" "NoOpenWith"
+    !insertmacro ForEachAudioExt RegisterExt
+  ${Else}
+    ; without a type list the app key would offer kanae for every file, so hide it
+    WriteRegStr HKLM "Software\Classes\Applications\${APPEXE}" "NoOpenWith" ""
+    !insertmacro ForEachAudioExt UnregisterExt
+  ${EndIf}
+
+  ; "open with > choose another app" on a loose copy of kanae.exe leaves a
+  ; per-user Applications key whose command shadows the one above and starts
+  ; that old copy instead; only removed when it points somewhere else
+  ReadRegStr $0 HKCU "Software\Classes\Applications\${APPEXE}\shell\open\command" ""
+  StrCmp $0 "" stale_done
+  StrCmp $0 '"$INSTDIR\${APPEXE}" "%1"' stale_done
+    DeleteRegKey HKCU "Software\Classes\Applications\${APPEXE}"
+  stale_done:
 
   ; tell the shell the association data changed, so it picks this up without a
   ; sign-out (SHCNE_ASSOCCHANGED, SHCNF_IDLIST)
@@ -338,7 +650,11 @@ Section "Kanae" SecMain
   ; shortcuts
   CreateDirectory "$SMPROGRAMS\${APPNAME}"
   CreateShortcut  "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "$INSTDIR\${APPEXE}"
-  CreateShortcut  "$DESKTOP\${APPNAME}.lnk"               "$INSTDIR\${APPEXE}"
+  ${If} $OptDesktop == 1
+    CreateShortcut "$DESKTOP\${APPNAME}.lnk" "$INSTDIR\${APPEXE}"
+  ${Else}
+    Delete "$DESKTOP\${APPNAME}.lnk"
+  ${EndIf}
 
   WriteUninstaller "$INSTDIR\Uninstall.exe"
 SectionEnd
@@ -356,6 +672,7 @@ Section "Uninstall"
   RMDir /r "$INSTDIR"
 
   !insertmacro ForEachAudioExt UnregisterExt
+  !insertmacro ForEachDroppedExt UnregisterExt
   DeleteRegValue HKLM "Software\RegisteredApplications" "${APPNAME}"
   DeleteRegKey HKLM "Software\Classes\${PROGID}"
   DeleteRegKey HKLM "Software\Classes\Applications\${APPEXE}"

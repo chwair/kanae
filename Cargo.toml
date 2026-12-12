@@ -60,7 +60,7 @@ unicode-width = { version = "0.2", optional = true }
 ratatui-image = { version = "10",  default-features = false, features = ["crossterm", "image-defaults"], optional = true }
 
 [target.'cfg(windows)'.dependencies]
-winapi = { version = "0.3", features = ["winuser", "processthreadsapi", "fileapi", "winioctl", "ioapiset", "handleapi", "wincon", "consoleapi", "processenv", "winbase", "winnt", "dwmapi"] }
+winapi = { version = "0.3", features = ["winuser", "processthreadsapi", "fileapi", "winioctl", "ioapiset", "handleapi", "wincon", "consoleapi", "processenv", "winbase", "winnt", "dwmapi", "synchapi", "errhandlingapi", "winerror"] }
 winreg = "0.52"
 
 [target.'cfg(target_os = "macos")'.dependencies]

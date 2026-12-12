@@ -4,9 +4,11 @@ use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
 
-const AUDIO_EXTENSIONS: &[&str] = &[
-    "mp3", "mp2", "mp1", "flac", "ogg", "opus", "m4a", "mp4", "aac", "alac",
-    "wav", "aiff", "aif", "caf", "mka", "wma", "ape",
+// only what symphonia's enabled readers and decoders can play (no opus, wma or ape
+// decoder exists there). scripts/installer.nsi registers the same list with explorer.
+pub const AUDIO_EXTENSIONS: &[&str] = &[
+    "mp3", "mp2", "mp1", "flac", "ogg", "m4a", "mp4", "aac",
+    "wav", "aiff", "aif", "caf", "mka",
 ];
 
 pub fn is_audio_file(path: &Path) -> bool {

@@ -301,6 +301,16 @@ ApplicationWindow {
     Timer { interval: 16; repeat: true
             running: player.is_playing && player.total_tracks > 0 && window.visualizerOn
             onTriggered: player.updateVisualizer() }
+    // files opened from explorer: our own arguments at startup, or ones a
+    // second instance forwarded here. they start playing right away.
+    Timer { interval: 250; repeat: true; running: true
+            onTriggered: {
+                if (!player.openPending()) return
+                _canGoForwardToAlbum = false
+                Qt.callLater(function() {
+                    if (player.total_tracks > 0) { player.loadTrack(0); if (!player.is_playing) player.playPause() }
+                })
+            } }
 
     DropArea {
         anchors.fill: parent; keys: ["text/uri-list"]
@@ -509,6 +519,8 @@ ApplicationWindow {
     // placeholder instead of popping in; a quick (or cached) one just appears.
     component CoverImage: Image {
         id: cvi
+        // non-square art is cropped to its square box, never stretched
+        clip: true
         property real _loadStart: Date.now()
         // false until the image is up and any fade has finished
         readonly property bool settled: status === Image.Ready && !cviFade.running
@@ -1191,7 +1203,7 @@ ApplicationWindow {
                             // cap the decode size: embedded art is often 1500-3000 px and a
                             // full-res rgba texture of that costs tens of mb. 1024 covers the
                             // sidebar's 400 px max width even on 2x-dpi screens.
-                            CoverImage{id:coverImg;anchors.fill:parent;source:player.cover_art_path;fillMode:Image.Stretch;smooth:true;mipmap:true;visible:status===Image.Ready
+                            CoverImage{id:coverImg;anchors.fill:parent;source:player.cover_art_path;fillMode:Image.PreserveAspectCrop;smooth:true;mipmap:true;visible:status===Image.Ready
                                 asynchronous:true;sourceSize.width:1024;sourceSize.height:1024}
                             Canvas{anchors.centerIn:parent;width:44;height:44;opacity:0.3;visible:coverImg.status!==Image.Ready&&!coverBlur.shown
                                 onPaint:{var c=getContext("2d");c.clearRect(0,0,44,44);c.beginPath();c.arc(22,22,20,0,2*Math.PI);c.strokeStyle="#888";c.lineWidth=1.5;c.stroke();c.beginPath();c.arc(22,22,4,0,2*Math.PI);c.fillStyle="#666";c.fill()}}
@@ -1212,7 +1224,7 @@ ApplicationWindow {
                             Rectangle{anchors.right:parent.right;anchors.top:parent.top;anchors.bottom:parent.bottom
                                 width:1;color:clrBorder;visible:window.coverOnSide&&coverImg.status!==Image.Ready&&!thumbBlur.shown}
                             // same source + sourceSize as coverImg so both share one cache entry.
-                            CoverImage{id:thumbImg;anchors.fill:parent;source:player.cover_art_path;fillMode:Image.Stretch;smooth:true;mipmap:true;visible:coverImg.status===Image.Ready
+                            CoverImage{id:thumbImg;anchors.fill:parent;source:player.cover_art_path;fillMode:Image.PreserveAspectCrop;smooth:true;mipmap:true;visible:coverImg.status===Image.Ready
                                 asynchronous:true;sourceSize.width:1024;sourceSize.height:1024}
                             MouseArea{anchors.fill:parent;cursorShape:Qt.PointingHandCursor;onClicked:coverOnSide=false}}
                         Column{
@@ -1484,13 +1496,12 @@ ApplicationWindow {
                                             anchors.verticalCenter: parent.verticalCenter
                                             spacing: 0
 
-                                            // fraction slash separator (not before first item)
-                                            Text {
+                                            // chevron separator (not before first item)
+                                            Item {
                                                 visible: crumbDelegate.index > 0
-                                                text: "\u2044"
-                                                color: clrMuted; font.pixelSize: 13; font.family: uiFont
+                                                width: 18; height: 11
                                                 anchors.verticalCenter: parent.verticalCenter
-                                                leftPadding: 4; rightPadding: 2
+                                                MatIcon { anchors.centerIn: parent; name: "chevron-right"; size: 11; color: clrMuted }
                                             }
 
                                             Text {
@@ -1865,7 +1876,7 @@ ApplicationWindow {
                                             id: tileImg
                                             // no mipmap: at 320 px the texture is already ~1:1 with the
                                             // tile (cells are 150-300 px), so mipmaps would only add vram.
-                                            anchors.fill: parent; fillMode: Image.Stretch; smooth: true
+                                            anchors.fill: parent; fillMode: Image.PreserveAspectCrop; smooth: true
                                             source: modelData.cover_url || ""; visible: status === Image.Ready && modelData.loading !== true
                                             // decode off the ui thread at thumbnail size - full-size
                                             // covers otherwise cost several mb of texture per tile.
@@ -1981,7 +1992,7 @@ ApplicationWindow {
                                         Rectangle {
                                             width:32;height:32;radius:3;color:clrSurf2;clip:true
                                             CoverBlur{anchors.fill:parent;cover:modelData.cover_url||"";loading:!rowImg.settled&&modelData.loading!==true}
-                                            CoverImage{id:rowImg;anchors.fill:parent;fillMode:Image.Stretch;smooth:true;mipmap:true;source:modelData.cover_url||"";visible:status===Image.Ready
+                                            CoverImage{id:rowImg;anchors.fill:parent;fillMode:Image.PreserveAspectCrop;smooth:true;mipmap:true;source:modelData.cover_url||"";visible:status===Image.Ready
                                                 asynchronous:true;sourceSize.width:64;sourceSize.height:64}
                                             Spinner{anchors.centerIn:parent;width:16;height:16;stroke:1.5;visible:modelData.loading===true}
                                             Canvas{anchors.centerIn:parent;width:16;height:16;opacity:0.6;visible:(modelData.kind==="folder"||modelData.cover_url==="")&&modelData.loading!==true
