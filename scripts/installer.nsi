@@ -107,7 +107,7 @@ VIAddVersionKey  "LegalCopyright"  ""
 !define MUI_ICON   "${ROOT}\assets\kanae.ico"
 !define MUI_UNICON "${ROOT}\assets\kanae.ico"
 
-; artwork made from the logo by scripts/installer-art.py
+; artwork made from the logo, one per display scale
 !define MUI_WELCOMEFINISHPAGE_BITMAP   "${ROOT}\assets\installer\welcome-100.bmp"
 !define MUI_UNWELCOMEFINISHPAGE_BITMAP "${ROOT}\assets\installer\welcome-100.bmp"
 !define MUI_HEADERIMAGE
@@ -224,7 +224,7 @@ FunctionEnd
 !insertmacro _DarkPage ""
 !insertmacro _DarkPage "un."
 
-; artwork drawn for each display scale by scripts/installer-art.py. mui would
+; artwork is drawn for each display scale. mui would
 ; stretch a single bitmap with a blocky nearest-pixel blit, so the one made for
 ; the scale in use is shown at its own size instead.
 Var ArtScale
